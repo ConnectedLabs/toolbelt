@@ -1,0 +1,44 @@
+name: setup access-probe
+description: >-
+  Install access-probe 0.1.9, the execution adapter that exercises one
+  credential-dependent operation in this job and records only its outcome,
+  for TSquare. It installs the binary and nothing else: it reads no secret
+  and runs no probe.
+
+# Rendered by internal-sdlc-tooling's release for toolbelt-v0.1.9. Each
+# platform's archive SHA-256 is pinned here, so pinning this action's commit
+# pins the bytes the job runs. The archives are not signed: the SHA-256
+# verifies the bytes, not who published them.
+
+outputs:
+  version:
+    description: The installed access-probe version.
+    value: "0.1.9"
+
+runs:
+  using: composite
+  steps:
+    - name: Install access-probe 0.1.9
+      shell: bash
+      env:
+        VERSION: "0.1.9"
+      run: |
+        set -euo pipefail
+        case "${RUNNER_OS}-${RUNNER_ARCH}" in
+          Linux-X64) platform=linux-amd64 sha256=53f105318885ad29b8c4dff36722cfe4c89038291f7e19d70be52888fc504837 ;;
+          Linux-ARM64) platform=linux-arm64 sha256=0ee4dd963ab21cdfbb5e1cf667fa37af031c657cc9da101b4917661b89df9204 ;;
+          macOS-X64) platform=darwin-amd64 sha256=341840e3fd727bef66a3aba3d8a476ba916f0eb46662e38d426d321728a1825f ;;
+          macOS-ARM64) platform=darwin-arm64 sha256=3af49da44886f106db331498e19748bb7342f8480e6766868761b5cbd5f64bb9 ;;
+          *) echo "::error::access-probe ${VERSION} has no release for ${RUNNER_OS}-${RUNNER_ARCH}"; exit 1 ;;
+        esac
+        archive="access-probe-${VERSION}-${platform}.tar.gz"
+        dir="${RUNNER_TOOL_CACHE:-$RUNNER_TEMP}/access-probe/${VERSION}"
+        mkdir -p "$dir"
+        curl -fsSL --retry 3 --proto '=https' -o "$RUNNER_TEMP/$archive" \
+          "https://github.com/ConnectedLabs/toolbelt/releases/download/toolbelt-v${VERSION}/${archive}"
+        echo "${sha256}  $RUNNER_TEMP/$archive" | shasum -a 256 -c - >/dev/null ||
+          { echo "::error::${archive} does not match the SHA-256 this action pins"; exit 1; }
+        tar -xzf "$RUNNER_TEMP/$archive" -C "$dir" --strip-components 1 "access-probe-${VERSION}-${platform}/access-probe"
+        rm -f "$RUNNER_TEMP/$archive"
+        echo "$dir" >> "$GITHUB_PATH"
+        "$dir/access-probe" version

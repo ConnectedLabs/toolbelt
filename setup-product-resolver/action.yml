@@ -1,0 +1,61 @@
+name: setup product-resolver
+description: >-
+  Install product-resolver 0.1.10 without resolving or updating a dependency
+  lock. Registry credentials, when required by a later resolver invocation,
+  remain the calling step's responsibility.
+
+# Rendered by internal-sdlc-tooling's release for toolbelt-v0.1.10. Each
+# platform archive's SHA-256 is pinned here, so pinning this action's commit
+# pins the bytes the job runs. Installation does not contact an OCI registry.
+# The archives are not signed: the SHA-256 verifies bytes, not who published
+# them.
+
+outputs:
+  version:
+    description: The installed product-resolver version.
+    value: "0.1.10"
+  path:
+    description: The absolute path to product-resolver.
+    value: ${{ steps.resolver.outputs.path }}
+
+runs:
+  using: composite
+  steps:
+    - name: Install product-resolver 0.1.10
+      id: resolver
+      shell: bash
+      env:
+        VERSION: "0.1.10"
+      run: |
+        set -euo pipefail
+        case "${RUNNER_OS}-${RUNNER_ARCH}" in
+          Linux-X64) platform=linux-amd64 sha256=e27cee3211cbc1310372ac771b0a10826c2c4683d807c5109b43975abb1316bb ;;
+          Linux-ARM64) platform=linux-arm64 sha256=f6dbbb74d96e09eb4479af728f738fc2a6da757b7760361626e731e483543cf5 ;;
+          macOS-X64) platform=darwin-amd64 sha256=e34a8c3ef93c13e38e465444a6c1b43ed0a34ccbf3def0eed0868af2a5ea48c5 ;;
+          macOS-ARM64) platform=darwin-arm64 sha256=d285cfd33548ca79cefb27dee637aecc43fce0bf919413235f1e352da5debf59 ;;
+          *) echo "::error::product-resolver ${VERSION} has no release for ${RUNNER_OS}-${RUNNER_ARCH}"; exit 1 ;;
+        esac
+        archive="product-resolver-${VERSION}-${platform}.tar.gz"
+        dir="${RUNNER_TOOL_CACHE:-$RUNNER_TEMP}/product-resolver/${VERSION}"
+        mkdir -p "$dir"
+        curl -fsSL --retry 3 --proto '=https' -o "$RUNNER_TEMP/$archive" \
+          "https://github.com/ConnectedLabs/toolbelt/releases/download/toolbelt-v${VERSION}/${archive}"
+        echo "${sha256}  $RUNNER_TEMP/$archive" | shasum -a 256 -c - >/dev/null ||
+          { echo "::error::${archive} does not match the SHA-256 this action pins"; exit 1; }
+        tar -xzf "$RUNNER_TEMP/$archive" -C "$dir" --strip-components 1 \
+          "product-resolver-${VERSION}-${platform}/product-resolver"
+        rm -f "$RUNNER_TEMP/$archive"
+        echo "$dir" >> "$GITHUB_PATH"
+        echo "path=$dir/product-resolver" >> "$GITHUB_OUTPUT"
+
+    - name: Validate product-resolver executable
+      shell: bash
+      env:
+        PRODUCT_RESOLVER: ${{ steps.resolver.outputs.path }}
+      run: |
+        set -euo pipefail
+        if output="$("$PRODUCT_RESOLVER" 2>&1)"; then
+          echo "::error::product-resolver without an operation unexpectedly succeeded"
+          exit 1
+        fi
+        grep -q '^usage:' <<<"$output"
